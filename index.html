@@ -125,7 +125,6 @@ dialog .row{margin-top:16px}
         <div class="stat yellow"><div class="num" id="stNoDate">0</div><div class="lbl">時效物資待鑑定（未填日期）</div></div>
         <div class="stat"><div class="num" id="stTotal">0</div><div class="lbl">裝備總數（區／項）</div></div>
       </div>
-      <p class="muted" id="stNode" style="margin:12px 0 0"></p>
     </section>
 
     <!-- 搜尋 -->
@@ -204,10 +203,10 @@ dialog .row{margin-top:16px}
 
 <script>
 "use strict";
-var FORMAT_VERSION = 1;
-var APP_VERSION = "v1.2";
+var FORMAT_VERSION = 2;
+var APP_VERSION = "v1.3";
 var LS_KEY = "yukikaze-inventory-data-v1";
-var data = null;        // 目前資料 {meta,zones,items,nodes,settings,history}
+var data = null;        // 目前資料 {meta,zones,items,settings,history}（v2 起不含整備節點）
 var currentZoneId = null;
 var pendingImport = null;
 
@@ -248,9 +247,9 @@ function validateImport(obj){
   var warnings=[];
   if(!obj || typeof obj!=="object") warnings.push("檔案內容不是資料物件");
   var meta=(obj&&obj.meta)||{};
-  if(meta.format_version!==FORMAT_VERSION)
+  if(meta.format_version!==1 && meta.format_version!==FORMAT_VERSION)
     warnings.push("格式版本不同：檔案是第 "+(meta.format_version==null?"？":meta.format_version)+
-      " 版，本程式支援第 "+FORMAT_VERSION+" 版");
+      " 版，本程式支援第 1–"+FORMAT_VERSION+" 版");
   var items=Array.isArray(obj.items)?obj.items:[];
   var zones=Array.isArray(obj.zones)?obj.zones:[];
   if(meta.item_count!=null && meta.item_count!==items.length)
@@ -268,14 +267,29 @@ function validateImport(obj){
     warnings.push("這是舊檔：匯入檔時間比目前資料舊，匯入會蓋掉較新的資料");
   return {warnings:warnings, compare:compare};
 }
+function mergeHistory(oldH,newH){
+  // 航海日誌合併不覆寫：時間＋kind＋detail 去重，聯集依時間排序
+  var seen={}, out=[];
+  (oldH||[]).concat(newH||[]).forEach(function(h){
+    if(!h) return;
+    var key=(h.createdAt||"")+"|"+(h.kind||"")+"|"+(h.detail||"");
+    if(seen[key]) return;
+    seen[key]=1; out.push(h);
+  });
+  out.sort(function(a,b){
+    return String(a.createdAt||"")<String(b.createdAt||"")?-1:
+           String(a.createdAt||"")>String(b.createdAt||"")?1:0;
+  });
+  return out;
+}
 function applyImport(obj){
+  var oldHistory=data&&Array.isArray(data.history)?data.history:[];
   data={
     meta:obj.meta||{},
     zones:Array.isArray(obj.zones)?obj.zones:[],
     items:Array.isArray(obj.items)?obj.items:[],
-    nodes:Array.isArray(obj.nodes)?obj.nodes:[],
     settings:obj.settings||{},
-    history:Array.isArray(obj.history)?obj.history:[]
+    history:mergeHistory(oldHistory,Array.isArray(obj.history)?obj.history:[])
   };
   currentZoneId=null;
   saveLocal(); render();
@@ -305,6 +319,7 @@ function buildExport(){
     String(now.getDate()).padStart(2,"0")+"_"+
     String(now.getHours()).padStart(2,"0")+String(now.getMinutes()).padStart(2,"0");
   var out=JSON.parse(JSON.stringify(data));
+  delete out.nodes; // v2 起裝備檔不含整備節點
   out.meta={
     format_version:FORMAT_VERSION,
     exported_at:now.toISOString(),
@@ -392,11 +407,6 @@ function renderStats(){
   $("stSoon").textContent=soon;
   $("stNoDate").textContent=nodate;
   $("stTotal").textContent=data.zones.length+"／"+data.items.length;
-  var next=(data.nodes||[]).filter(function(n){return n.status==="pending";})
-    .sort(function(a,b){return a.targetKm-b.targetKm;})[0];
-  $("stNode").textContent=next?
-    "下個整備節點："+next.targetKm.toLocaleString()+" km"+
-    (next.note?"（"+next.note+"）":""):"";
 }
 function expiryTag(item){
   var s=expiryState(item);
