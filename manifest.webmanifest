@@ -1,0 +1,1 @@
+{"background_color":"#12100e","description":"離線裝備盤點：存放區清單、到期追蹤、關鍵字搜尋，資料以 JSON 檔匯入匯出。","display":"standalone","icons":[{"purpose":"any","sizes":"any","src":"icon.svg","type":"image/svg+xml"}],"lang":"zh-Hant","name":"雪風艦・裝備維護（離線版）","scope":".","short_name":"雪風艦盤點","start_url":".","theme_color":"#12100e"}
