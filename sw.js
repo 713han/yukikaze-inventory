@@ -1,7 +1,7 @@
 // 雪風艦離線版 service worker：快取 app 本體，首次載入後全離線可用。
 // 資料不在這裡，資料存 localStorage 並以 JSON 檔匯入匯出。
-var CACHE = "yukikaze-inventory-v2";
-var ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
+var CACHE = "yukikaze-inventory-v3";
+var ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-180.png", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(

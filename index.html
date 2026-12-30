@@ -9,7 +9,7 @@
 <title>雪風艦・裝備維護（離線版）</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
 <style>
 :root{
   --bg:#12100e; --panel:#1d1a17; --panel2:#262019; --line:#3a322a;
@@ -90,12 +90,18 @@ dialog::backdrop{background:rgba(0,0,0,.7)}
 dialog ul{padding-left:20px;color:var(--yellow)}
 dialog .row{margin-top:16px}
 .muted{color:var(--muted);font-size:14px}
+#updateBanner{position:sticky;top:0;z-index:20;background:var(--accent);color:#1a0d05;
+  font-weight:700;padding:10px 14px;display:flex;align-items:center;gap:10px}
+#updateBanner span{flex:1}
+#updateBanner button{background:#1a0d05;color:var(--accent);border-color:#1a0d05;min-height:44px}
+#exportText{width:100%;height:38vh;font-size:12px;font-family:ui-monospace,monospace}
 .searchhit .zwhere{color:var(--accent);font-size:14px}
 </style>
 </head>
 <body>
+<div id="updateBanner" class="hidden"><span>有新版，重新整理更新</span><button id="updateReloadBtn">重新整理</button></div>
 <header>
-  <h1>雪風艦・裝備維護 <span class="badge">離線版</span></h1>
+  <h1>雪風艦・裝備維護 <span class="badge">離線版 <span id="appVersion"></span></span></h1>
   <div id="metaLine">尚未匯入資料</div>
 </header>
 <main>
@@ -163,6 +169,8 @@ dialog .row{margin-top:16px}
       <button class="primary" id="exportBtn">匯出 JSON</button>
     </div>
     <p class="muted">匯出檔名 yukikaze_日期_時間.json。盤點完匯出，交回線上版匯入對帳。</p>
+    <button id="exportTextBtn" style="width:100%">匯出沒反應？顯示 JSON 文字（複製存檔）</button>
+    <p class="muted" style="text-align:center;margin-bottom:0">雪風艦・裝備維護 離線版 <span class="appVersionText"></span></p>
   </section>
 </main>
 
@@ -179,11 +187,23 @@ dialog .row{margin-top:16px}
   </div>
 </dialog>
 
+<dialog id="exportDialog">
+  <h2>匯出 JSON 文字</h2>
+  <p class="muted" id="exportFileName"></p>
+  <textarea id="exportText" readonly></textarea>
+  <div class="row">
+    <button id="exportCloseBtn">關閉</button>
+    <button id="exportDownloadBtn">下載檔案</button>
+    <button class="primary" id="exportCopyBtn">複製 JSON</button>
+  </div>
+</dialog>
+
 <div id="toast"></div>
 
 <script>
 "use strict";
 var FORMAT_VERSION = 1;
+var APP_VERSION = "v1.1";
 var LS_KEY = "yukikaze-inventory-data-v1";
 var data = null;        // 目前資料 {meta,zones,items,nodes,settings,history}
 var currentZoneId = null;
@@ -275,9 +295,9 @@ function handleFile(file){
   reader.readAsText(file);
 }
 
-/* ---------- 匯出 ---------- */
-function exportData(){
-  if(!data){ toast("還沒有資料可匯出"); return; }
+/* ---------- 匯出（比照空間版：分享存檔優先） ---------- */
+var lastExport = null; // {name, text}
+function buildExport(){
   var now=new Date();
   var stamp=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+
     String(now.getDate()).padStart(2,"0")+"_"+
@@ -290,14 +310,44 @@ function exportData(){
     item_count:out.items.length,
     zone_count:out.zones.length
   };
-  var blob=new Blob([JSON.stringify(out,null,2)],{type:"application/json"});
+  data.meta=out.meta; saveLocal(); renderMeta();
+  return {name:"yukikaze_"+stamp+".json", text:JSON.stringify(out,null,2)};
+}
+function downloadExport(exp){
+  var blob=new Blob([exp.text],{type:"application/json"});
   var a=document.createElement("a");
   a.href=URL.createObjectURL(blob);
-  a.download="yukikaze_"+stamp+".json";
+  a.download=exp.name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
-  data.meta=out.meta; saveLocal(); renderMeta();
-  toast("已匯出 "+a.download);
+}
+function showExportText(exp){
+  lastExport=exp;
+  $("exportFileName").textContent="檔名："+exp.name+"（複製後存成這個檔名）";
+  $("exportText").value=exp.text;
+  $("exportDialog").showModal();
+}
+function exportData(){
+  if(!data){ toast("還沒有資料可匯出"); return; }
+  toast("匯出準備中…");
+  var exp;
+  try{ exp=buildExport(); }
+  catch(e){ toast("匯出失敗："+e.message); return; }
+  lastExport=exp;
+  var file=null;
+  try{ file=new File([exp.text],exp.name,{type:"application/json"}); }catch(e){}
+  if(file && navigator.canShare && navigator.canShare({files:[file]})){
+    navigator.share({files:[file],title:exp.name}).then(function(){
+      toast("已匯出 "+exp.name);
+    }).catch(function(err){
+      if(err && err.name==="AbortError"){ toast("已取消匯出"); return; }
+      try{ downloadExport(exp); toast("已匯出 "+exp.name); }
+      catch(e2){ showExportText(exp); toast("分享與下載都失敗，改顯示 JSON 文字"); }
+    });
+    return;
+  }
+  try{ downloadExport(exp); toast("已匯出 "+exp.name); }
+  catch(e){ showExportText(exp); toast("下載失敗，改顯示 JSON 文字"); }
 }
 
 /* ---------- 搜尋：字串包含比對 ---------- */
@@ -513,6 +563,27 @@ $("saveSettingsBtn").addEventListener("click",function(){
 $("importBtn").addEventListener("click",function(){$("filePicker").click();});
 $("emptyImportBtn").addEventListener("click",function(){$("filePicker").click();});
 $("exportBtn").addEventListener("click",exportData);
+$("exportTextBtn").addEventListener("click",function(){
+  if(!data){ toast("還沒有資料可匯出"); return; }
+  try{ showExportText(buildExport()); }catch(e){ toast("匯出失敗："+e.message); }
+});
+$("exportCloseBtn").addEventListener("click",function(){ $("exportDialog").close(); });
+$("exportDownloadBtn").addEventListener("click",function(){
+  if(!lastExport)return;
+  try{ downloadExport(lastExport); toast("已匯出 "+lastExport.name); }
+  catch(e){ toast("下載失敗，請用複製 JSON"); }
+});
+$("exportCopyBtn").addEventListener("click",function(){
+  var ta=$("exportText");
+  function done(){ toast("已複製完整 JSON"); }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(ta.value).then(done,function(){
+      ta.select(); document.execCommand("copy"); done();
+    });
+  }else{ ta.select(); document.execCommand("copy"); done(); }
+});
+$("appVersion").textContent=APP_VERSION;
+document.querySelectorAll(".appVersionText").forEach(function(el){ el.textContent=APP_VERSION; });
 $("filePicker").addEventListener("change",function(e){
   if(e.target.files[0])handleFile(e.target.files[0]);
   e.target.value="";
@@ -530,8 +601,20 @@ render();
 
 if("serviceWorker" in navigator){
   window.addEventListener("load",function(){
-    navigator.serviceWorker.register("sw.js").catch(function(){});
+    navigator.serviceWorker.register("sw.js").then(function(reg){
+      reg.update().catch(function(){});
+      reg.addEventListener("updatefound",function(){
+        var sw=reg.installing;
+        if(!sw)return;
+        sw.addEventListener("statechange",function(){
+          if(sw.state==="installed" && navigator.serviceWorker.controller){
+            $("updateBanner").classList.remove("hidden");
+          }
+        });
+      });
+    }).catch(function(){});
   });
+  $("updateReloadBtn").addEventListener("click",function(){ location.reload(); });
 }
 </script>
 </body>
