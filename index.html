@@ -36,10 +36,13 @@ button.primary{background:var(--accent);color:#1a0d05;border-color:var(--accent)
 button.small{min-height:44px;padding:6px 12px;font-size:15px}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 .row>button{flex:1}
-input[type=text],input[type=number],input[type=date],textarea{
+input[type=text],input[type=number],input[type=date],textarea,select{
   font:inherit;color:var(--text);background:#171310;border:1px solid var(--line);
-  border-radius:12px;min-height:52px;padding:10px 14px;width:100%}
-input:focus,textarea:focus{outline:2px solid var(--accent);border-color:var(--accent)}
+  border-radius:12px;min-height:52px;padding:10px 14px;width:100%;min-width:0;max-width:100%;
+  box-sizing:border-box}
+input[type=date]{-webkit-appearance:none;appearance:none;text-align:left}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--accent);border-color:var(--accent)}
+button.danger{background:transparent;color:var(--red);border-color:var(--red)}
 .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 .stat{background:#171310;border:1px solid var(--line);border-radius:12px;padding:12px}
 .stat .num{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
@@ -64,16 +67,18 @@ input:focus,textarea:focus{outline:2px solid var(--accent);border-color:var(--ac
 .exp-yellow{color:var(--yellow);font-weight:700}
 .item .actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .item .actions button{flex:1}
-.editbox{margin-top:10px;display:grid;gap:8px}
+.editbox{margin-top:10px;display:grid;gap:8px;min-width:0}
+.editbox>*{min-width:0}
 .editbox label{font-size:13px;color:var(--muted)}
 .hidden{display:none!important}
 #emptyState{text-align:center;padding:36px 18px}
 #emptyState p{color:var(--muted)}
 .backbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .backbar .title{font-size:19px;font-weight:700;flex:1}
-.field{margin-bottom:12px}
+.field{margin-bottom:12px;min-width:0}
 .field label{display:block;font-size:13px;color:var(--muted);margin-bottom:5px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.grid2>*{min-width:0}
 #toast{position:fixed;left:50%;transform:translateX(-50%);
   bottom:calc(env(safe-area-inset-bottom) + 22px);background:var(--accent);color:#1a0d05;
   font-weight:700;border-radius:999px;padding:12px 22px;z-index:50;
@@ -368,10 +373,26 @@ function itemHtml(item,showZone){
       '<button class="small" data-act="edit">編輯</button>'+
     '</div>'+
     '<div class="editbox hidden">'+
-      '<label>到期日（時效物資）</label><input type="date" data-f="expiryDate" value="'+esc(item.expiryDate||"")+'">'+
-      '<label>數量</label><input type="text" data-f="quantity" value="'+esc(item.quantity||"")+'" placeholder="例如 2個">'+
+      '<label>名稱</label><input type="text" data-f="name" value="'+esc(item.name||"")+'">'+
+      '<label>艙區</label><select data-f="zoneId">'+
+        data.zones.map(function(z){
+          return '<option value="'+z.id+'"'+(z.id===item.zoneId?" selected":"")+'>'+esc(z.name)+'</option>';
+        }).join("")+
+      '</select>'+
+      '<label>分級</label><select data-f="grade">'+
+        '<option value="A"'+(item.grade==="A"?" selected":"")+'>A 時效物資（食物、藥品、電池…）</option>'+
+        '<option value="B"'+(item.grade==="B"?" selected":"")+'>B 常備裝備（工具、鍋具…）</option>'+
+        '<option value="C"'+(item.grade==="C"?" selected":"")+'>C 一般物資（日常備品）</option>'+
+      '</select>'+
+      '<div class="grid2">'+
+        '<div class="field" style="margin:0"><label>數量（選填）</label>'+
+          '<input type="text" data-f="quantity" value="'+esc(item.quantity||"")+'" placeholder="例：6顆"></div>'+
+        '<div class="field" style="margin:0"><label>到期日（時效物資）</label>'+
+          '<input type="date" data-f="expiryDate" value="'+esc(item.expiryDate||"")+'"></div>'+
+      '</div>'+
       '<label>備註</label><input type="text" data-f="note" value="'+esc(item.note||"")+'">'+
       '<button class="small primary" data-act="save">儲存</button>'+
+      '<button class="small danger" data-act="delete">刪除這一項</button>'+
     '</div></div>';
 }
 function renderZones(){
@@ -438,11 +459,24 @@ function bindItemActions(container){
     }else if(act==="edit"){
       box.querySelector(".editbox").classList.toggle("hidden");
     }else if(act==="save"){
+      var vals={};
       box.querySelectorAll("[data-f]").forEach(function(inp){
-        var v=inp.value.trim();
-        item[inp.getAttribute("data-f")]=v===""?null:v;
+        vals[inp.getAttribute("data-f")]=inp.value.trim();
       });
+      if(!vals.name){ toast("名稱不能空白"); return; }
+      item.name=vals.name;
+      item.zoneId=Number(vals.zoneId);
+      item.grade=vals.grade;
+      item.quantity=vals.quantity===""?null:vals.quantity;
+      item.expiryDate=vals.expiryDate===""?null:vals.expiryDate;
+      item.note=vals.note===""?null:vals.note;
       saveLocal(); render(); toast("已儲存 "+item.name);
+    }else if(act==="delete"){
+      if(!confirm("確定刪除「"+item.name+"」？刪除後匯出也會少這一項。"))return;
+      data.items=data.items.filter(function(i){return i.id!==id;});
+      data.history=data.history||[];
+      data.history.push({kind:"刪除裝備",detail:item.name,createdAt:new Date().toISOString()});
+      saveLocal(); render(); toast("已刪除 "+item.name);
     }
   });
 }
