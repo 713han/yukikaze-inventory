@@ -167,7 +167,7 @@ dialog .row{margin-top:16px}
     <h2>資料檔</h2>
     <div class="row">
       <button id="importBtn">匯入 JSON</button>
-      <button class="primary" id="exportBtn">匯出 JSON</button>
+      <button class="primary" id="exportBtn" style="position:relative">匯出 JSON<span id="exportDot" class="hidden" style="position:absolute;top:6px;right:8px;width:12px;height:12px;border-radius:50%;background:#ff3b30;border:2px solid #fff"></span></button>
     </div>
     <p class="muted">匯出檔名 yukikaze_日期_時間.json。盤點完匯出，交回線上版匯入對帳。</p>
     <button id="exportTextBtn" style="width:100%">匯出沒反應？顯示 JSON 文字（複製存檔）</button>
@@ -204,11 +204,15 @@ dialog .row{margin-top:16px}
 <script>
 "use strict";
 var FORMAT_VERSION = 2;
-var APP_VERSION = "v1.3";
+var APP_VERSION = "v1.4";
 var LS_KEY = "yukikaze-inventory-data-v1";
 var data = null;        // 目前資料 {meta,zones,items,settings,history}（v2 起不含整備節點）
 var currentZoneId = null;
 var pendingImport = null;
+var LS_DIRTY_KEY = "yukikaze-inventory-dirty-v1";
+var dirty = false;
+function renderDirty(){ var d=$("exportDot"); if(d) d.classList.toggle("hidden",!dirty); }
+function setDirty(v){ dirty=!!v; try{ localStorage.setItem(LS_DIRTY_KEY, dirty?"1":"0"); }catch(e){} renderDirty(); }
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){
@@ -219,12 +223,13 @@ function toast(msg){ var t=$("toast"); t.textContent=msg; t.classList.add("show"
   clearTimeout(t._h); t._h=setTimeout(function(){t.classList.remove("show");},2600); }
 
 /* ---------- 資料存取 ---------- */
-function saveLocal(){
+function saveLocal(markDirty){
+  if(markDirty!==false) setDirty(true);
   try{ localStorage.setItem(LS_KEY, JSON.stringify(data)); }
   catch(e){ toast("本機儲存失敗，資料可能太大"); }
 }
 function loadLocal(){
-  try{ var raw=localStorage.getItem(LS_KEY); if(raw) data=JSON.parse(raw); }
+  try{ var raw=localStorage.getItem(LS_KEY); if(raw) data=JSON.parse(raw); dirty=localStorage.getItem(LS_DIRTY_KEY)==="1"; }
   catch(e){ data=null; }
 }
 function zoneById(id){ return (data.zones||[]).find(function(z){return z.id===id;}); }
@@ -292,7 +297,7 @@ function applyImport(obj){
     history:mergeHistory(oldHistory,Array.isArray(obj.history)?obj.history:[])
   };
   currentZoneId=null;
-  saveLocal(); render();
+  saveLocal(false); setDirty(false); render();
   toast("匯入完成："+data.zones.length+" 區、"+data.items.length+" 項");
 }
 function handleFile(file){
@@ -327,7 +332,7 @@ function buildExport(){
     item_count:out.items.length,
     zone_count:out.zones.length
   };
-  data.meta=out.meta; saveLocal(); renderMeta();
+  data.meta=out.meta; saveLocal(false); renderMeta();
   return {name:"yukikaze_"+stamp+".json", text:JSON.stringify(out,null,2)};
 }
 function downloadExport(exp){
@@ -355,15 +360,15 @@ function exportData(){
   try{ file=new File([exp.text],exp.name,{type:"application/json"}); }catch(e){}
   if(file && navigator.canShare && navigator.canShare({files:[file]})){
     navigator.share({files:[file],title:exp.name}).then(function(){
-      toast("已匯出 "+exp.name);
+      setDirty(false); toast("已匯出 "+exp.name);
     }).catch(function(err){
       if(err && err.name==="AbortError"){ toast("已取消匯出"); return; }
-      try{ downloadExport(exp); toast("已匯出 "+exp.name); }
+      try{ downloadExport(exp); setDirty(false); toast("已匯出 "+exp.name); }
       catch(e2){ showExportText(exp); toast("分享與下載都失敗，改顯示 JSON 文字"); }
     });
     return;
   }
-  try{ downloadExport(exp); toast("已匯出 "+exp.name); }
+  try{ downloadExport(exp); setDirty(false); toast("已匯出 "+exp.name); }
   catch(e){ showExportText(exp); toast("下載失敗，改顯示 JSON 文字"); }
 }
 
@@ -582,18 +587,19 @@ $("exportTextBtn").addEventListener("click",function(){
 $("exportCloseBtn").addEventListener("click",function(){ $("exportDialog").close(); });
 $("exportDownloadBtn").addEventListener("click",function(){
   if(!lastExport)return;
-  try{ downloadExport(lastExport); toast("已匯出 "+lastExport.name); }
+  try{ downloadExport(lastExport); setDirty(false); toast("已匯出 "+lastExport.name); }
   catch(e){ toast("下載失敗，請用複製 JSON"); }
 });
 $("exportCopyBtn").addEventListener("click",function(){
   var ta=$("exportText");
-  function done(){ toast("已複製完整 JSON"); }
+  function done(){ setDirty(false); toast("已複製完整 JSON"); }
   if(navigator.clipboard && navigator.clipboard.writeText){
     navigator.clipboard.writeText(ta.value).then(done,function(){
       ta.select(); document.execCommand("copy"); done();
     });
   }else{ ta.select(); document.execCommand("copy"); done(); }
 });
+renderDirty();
 $("appVersion").textContent=APP_VERSION;
 document.querySelectorAll(".appVersionText").forEach(function(el){ el.textContent=APP_VERSION; });
 $("filePicker").addEventListener("change",function(e){
