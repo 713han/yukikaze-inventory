@@ -98,6 +98,8 @@ dialog .row{margin-top:16px}
 #exportText{width:100%;max-width:100%;box-sizing:border-box;height:38vh;font-size:16px;
   font-family:ui-monospace,monospace;white-space:pre-wrap;word-break:break-all;overflow-x:hidden}
 .searchhit .zwhere{color:var(--accent);font-size:14px}
+button.checkbtn{font-variant-numeric:tabular-nums;font-weight:600}
+button.checkbtn.stale{background:var(--accent);color:#1a0d05;border-color:var(--accent);font-weight:700}
 </style>
 </head>
 <body>
@@ -138,6 +140,12 @@ dialog .row{margin-top:16px}
     <section id="zoneSection">
       <h2>艙區（存放區）</h2>
       <div id="zoneList"></div>
+      <button id="addZoneBtn" style="width:100%">＋ 新增艙區</button>
+      <div id="addZoneBox" class="editbox hidden">
+        <label>艙區名稱</label><input type="text" id="newZoneName" placeholder="例：鈦杯">
+        <label>備註（選填）</label><input type="text" id="newZoneNote" placeholder="例：車內避難包內">
+        <button class="primary" id="saveZoneBtn">建立艙區</button>
+      </div>
     </section>
 
     <section id="itemSection" class="hidden">
@@ -145,7 +153,21 @@ dialog .row{margin-top:16px}
         <button class="small" id="backBtn">← 返回</button>
         <div class="title" id="zoneTitle"></div>
       </div>
-      <button class="primary" id="checkZoneBtn" style="width:100%;margin-bottom:12px">全艦點檢：本區盤點完成</button>
+      <button id="addItemBtn" style="width:100%;margin-bottom:12px">＋ 在本區新增品項</button>
+      <div id="addItemBox" class="editbox hidden" style="margin-bottom:12px">
+        <label>名稱</label><input type="text" id="newItemName">
+        <label>分級</label><select id="newItemGrade">
+          <option value="A">A 時效物資（食物、藥品、電池…）</option>
+          <option value="B" selected>B 常備裝備（工具、鍋具…）</option>
+          <option value="C">C 一般物資（日常備品）</option>
+        </select>
+        <div class="grid2">
+          <div class="field" style="margin:0"><label>數量（選填）</label><input type="text" id="newItemQty" placeholder="例：6顆"></div>
+          <div class="field" style="margin:0"><label>到期日（時效物資）</label><input type="date" id="newItemExpiry"></div>
+        </div>
+        <label>備註</label><input type="text" id="newItemNote">
+        <button class="primary" id="saveItemBtn">新增品項</button>
+      </div>
       <div id="itemList"></div>
     </section>
 
@@ -203,10 +225,10 @@ dialog .row{margin-top:16px}
 
 <script>
 "use strict";
-var FORMAT_VERSION = 2;
-var APP_VERSION = "v1.4";
+var FORMAT_VERSION = 3;
+var APP_VERSION = "v1.5";
 var LS_KEY = "yukikaze-inventory-data-v1";
-var data = null;        // 目前資料 {meta,zones,items,settings,history}（v2 起不含整備節點）
+var data = null;        // 目前資料 {meta,zones,items,settings,history}（v3 起品項帶盤點日期）
 var currentZoneId = null;
 var pendingImport = null;
 var LS_DIRTY_KEY = "yukikaze-inventory-dirty-v1";
@@ -234,6 +256,31 @@ function loadLocal(){
 }
 function zoneById(id){ return (data.zones||[]).find(function(z){return z.id===id;}); }
 function itemsInZone(id){ return (data.items||[]).filter(function(i){return i.zoneId===id;}); }
+function zoneDate(z){
+  var act=itemsInZone(z.id).filter(function(i){return i.status!=="removed";});
+  if(!act.length) return null;
+  var dates=act.map(function(i){return i.lastCheckedDate||null;});
+  if(dates.indexOf(null)!==-1) return null;
+  return dates.sort()[0];
+}
+function refreshZoneDates(){
+  (data.zones||[]).forEach(function(z){ z.lastCheckedDate=zoneDate(z); });
+}
+function migrate(){
+  if(!data) return;
+  (data.items||[]).forEach(function(i){
+    if(i.lastCheckedDate===undefined){
+      var z=zoneById(i.zoneId);
+      i.lastCheckedDate=z?(z.lastCheckedDate||null):null;
+    }
+  });
+  refreshZoneDates();
+}
+function checkStale(item){
+  if(!item.lastCheckedDate) return true;
+  var days=Math.round((new Date(todayStr()+"T00:00:00")-new Date(item.lastCheckedDate+"T00:00:00"))/86400000);
+  return days>7;
+}
 
 /* ---------- 到期判斷 ---------- */
 function expiryState(item){
@@ -252,7 +299,7 @@ function validateImport(obj){
   var warnings=[];
   if(!obj || typeof obj!=="object") warnings.push("檔案內容不是資料物件");
   var meta=(obj&&obj.meta)||{};
-  if(meta.format_version!==1 && meta.format_version!==FORMAT_VERSION)
+  if([1,2,FORMAT_VERSION].indexOf(meta.format_version)===-1)
     warnings.push("格式版本不同：檔案是第 "+(meta.format_version==null?"？":meta.format_version)+
       " 版，本程式支援第 1–"+FORMAT_VERSION+" 版");
   var items=Array.isArray(obj.items)?obj.items:[];
@@ -297,6 +344,7 @@ function applyImport(obj){
     history:mergeHistory(oldHistory,Array.isArray(obj.history)?obj.history:[])
   };
   currentZoneId=null;
+  migrate();
   saveLocal(false); setDirty(false); render();
   toast("匯入完成："+data.zones.length+" 區、"+data.items.length+" 項");
 }
@@ -323,8 +371,9 @@ function buildExport(){
   var stamp=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+
     String(now.getDate()).padStart(2,"0")+"_"+
     String(now.getHours()).padStart(2,"0")+String(now.getMinutes()).padStart(2,"0");
+  refreshZoneDates();
   var out=JSON.parse(JSON.stringify(data));
-  delete out.nodes; // v2 起裝備檔不含整備節點
+  delete out.nodes; // 裝備檔不含整備節點
   out.meta={
     format_version:FORMAT_VERSION,
     exported_at:now.toISOString(),
@@ -436,6 +485,8 @@ function itemHtml(item,showZone){
       (removed?'<span class="tag removed">暫移除</span>':"")+'</div>'+
     (sub.length?'<div class="isub">'+sub.join("・")+'</div>':"")+
     '<div class="actions">'+
+      '<button class="small checkbtn'+(checkStale(item)?" stale":"")+'" data-act="check">'+
+        (item.lastCheckedDate?esc(item.lastCheckedDate):"未盤點")+'</button>'+
       '<button class="small" data-act="toggle">'+(removed?"裝回":"暫移除")+'</button>'+
       '<button class="small" data-act="edit">編輯</button>'+
     '</div>'+
@@ -470,7 +521,7 @@ function renderZones(){
     return '<button class="zone" data-zone="'+z.id+'">'+
       '<span class="zname">'+esc(z.name)+(alerts?' <span class="tag expired">'+alerts+' 件注意</span>':"")+'</span>'+
       '<span class="zmeta">'+items.length+' 項<br>'+
-      (z.lastCheckedDate?"盤點 "+esc(z.lastCheckedDate):"未盤點")+'</span>'+
+      (zoneDate(z)?"盤點 "+esc(zoneDate(z)):"未盤點")+'</span>'+
       '<span class="arrow">›</span></button>';
   }).join("");
 }
@@ -480,8 +531,7 @@ function renderItems(){
   $("zoneSection").classList.add("hidden");
   $("itemSection").classList.remove("hidden");
   $("zoneTitle").textContent=zone.name;
-  $("checkZoneBtn").textContent="全艦點檢：本區盤點完成"+
-    (zone.lastCheckedDate?"（上次 "+zone.lastCheckedDate+"）":"");
+  $("addItemBox").classList.add("hidden");
   $("itemList").innerHTML=itemsInZone(zone.id).map(function(i){return itemHtml(i,false);}).join("")
     ||'<p class="muted">本區沒有裝備</p>';
 }
@@ -519,7 +569,12 @@ function bindItemActions(container){
     var id=Number(box.getAttribute("data-id"));
     var item=data.items.find(function(i){return i.id===id;}); if(!item)return;
     var act=btn.getAttribute("data-act");
-    if(act==="toggle"){
+    if(act==="check"){
+      item.lastCheckedDate=todayStr();
+      refreshZoneDates();
+      saveLocal(); render();
+      toast(item.name+" 盤點 "+item.lastCheckedDate);
+    }else if(act==="toggle"){
       item.status=item.status==="removed"?"active":"removed";
       saveLocal(); render();
       toast(item.name+(item.status==="removed"?" 已暫移除":" 已裝回"));
@@ -559,14 +614,35 @@ $("zoneList").addEventListener("click",function(e){
 $("backBtn").addEventListener("click",function(){
   currentZoneId=null; renderZones(); renderItems();
 });
-$("checkZoneBtn").addEventListener("click",function(){
-  var zone=zoneById(currentZoneId); if(!zone)return;
-  zone.lastCheckedDate=todayStr();
-  data.history=data.history||[];
-  data.history.push({kind:"整區盤點",detail:zone.name+" 檢查完成（"+zone.lastCheckedDate+"）",
-    createdAt:new Date().toISOString()});
-  saveLocal(); render();
-  toast(zone.name+" 盤點完成");
+$("addZoneBtn").addEventListener("click",function(){
+  $("addZoneBox").classList.toggle("hidden");
+});
+$("saveZoneBtn").addEventListener("click",function(){
+  var name=$("newZoneName").value.trim();
+  if(!name){ toast("艙區名稱不能空白"); return; }
+  var id=Math.max.apply(null,[0].concat(data.zones.map(function(z){return z.id;})))+1;
+  var sort=Math.max.apply(null,[-1].concat(data.zones.map(function(z){return z.sort||0;})))+1;
+  data.zones.push({id:id,name:name,note:$("newZoneNote").value.trim()||null,lastCheckedDate:null,sort:sort});
+  $("newZoneName").value=""; $("newZoneNote").value="";
+  $("addZoneBox").classList.add("hidden");
+  saveLocal(); render(); toast("已新增艙區 "+name);
+});
+$("addItemBtn").addEventListener("click",function(){
+  $("addItemBox").classList.toggle("hidden");
+});
+$("saveItemBtn").addEventListener("click",function(){
+  var name=$("newItemName").value.trim();
+  if(!name){ toast("名稱不能空白"); return; }
+  var id=Math.max.apply(null,[0].concat(data.items.map(function(i){return i.id;})))+1;
+  data.items.push({id:id,zoneId:currentZoneId,name:name,
+    quantity:$("newItemQty").value.trim()||null,
+    expiryDate:$("newItemExpiry").value||null,
+    grade:$("newItemGrade").value,status:"active",
+    note:$("newItemNote").value.trim()||null,lastCheckedDate:null});
+  $("newItemName").value=""; $("newItemQty").value="";
+  $("newItemExpiry").value=""; $("newItemNote").value="";
+  refreshZoneDates();
+  saveLocal(); render(); toast("已新增 "+name);
 });
 $("searchInput").addEventListener("input",renderSearch);
 $("saveSettingsBtn").addEventListener("click",function(){
@@ -615,6 +691,7 @@ $("warnConfirm").addEventListener("click",function(){
 });
 
 loadLocal();
+migrate();
 render();
 
 if("serviceWorker" in navigator){
