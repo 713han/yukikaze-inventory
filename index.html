@@ -98,7 +98,9 @@ dialog .row{margin-top:16px}
 #exportText{width:100%;max-width:100%;box-sizing:border-box;height:38vh;font-size:16px;
   font-family:ui-monospace,monospace;white-space:pre-wrap;word-break:break-all;overflow-x:hidden}
 .searchhit .zwhere{color:var(--accent);font-size:14px}
-button.checkbtn{font-variant-numeric:tabular-nums;font-weight:600}
+button.checkbtn{font-variant-numeric:tabular-nums;font-weight:600;font-size:13px;white-space:nowrap;padding:6px 10px}
+.item .actions{flex-wrap:nowrap}
+.item .actions button.checkbtn{flex:0 0 auto}
 button.checkbtn.stale{background:var(--accent);color:#1a0d05;border-color:var(--accent);font-weight:700}
 </style>
 </head>
@@ -226,7 +228,7 @@ button.checkbtn.stale{background:var(--accent);color:#1a0d05;border-color:var(--
 <script>
 "use strict";
 var FORMAT_VERSION = 3;
-var APP_VERSION = "v1.5";
+var APP_VERSION = "v1.5.1";
 var LS_KEY = "yukikaze-inventory-data-v1";
 var data = null;        // 目前資料 {meta,zones,items,settings,history}（v3 起品項帶盤點日期）
 var currentZoneId = null;
